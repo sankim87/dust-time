@@ -3,13 +3,6 @@ const fs = require('fs');
 const path = require('path');
 const { URL } = require('url');
 
-let admin = null;
-try {
-  admin = require('firebase-admin');
-} catch (err) {
-  console.warn('firebase-admin 모듈을 불러오지 못했습니다. 로컬 파일 저장소로 대체합니다.', err.message);
-}
-
 const PORT = process.env.PORT || 3000;
 const ROOT_DIR = __dirname;
 const DATA_DIR = path.join(ROOT_DIR, 'data');
@@ -23,7 +16,8 @@ let firestore = null;
 function initFirebase() {
   if (firestore) return firestore;
 
-  if (admin && firebaseProjectId && firebaseClientEmail && firebasePrivateKey) {
+  if (firebaseProjectId && firebaseClientEmail && firebasePrivateKey) {
+    const admin = require('firebase-admin');
     const credentials = {
       projectId: firebaseProjectId,
       clientEmail: firebaseClientEmail,
@@ -36,92 +30,78 @@ function initFirebase() {
 
     firestore = admin.firestore();
     console.log('Using Firebase Firestore storage for leaderboard.');
-  } else {
-    console.warn('Firebase credentials missing; falling back to local file storage.');
   }
-
   return firestore;
 }
 
-function ensureDataFile() {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+const nameKey = (name) => name.trim().normalize('NFC').toLowerCase();
+const submittedTime = (time) => typeof time?.toMillis === 'function' ? time.toMillis() : Date.parse(time);
+
+function sortAndTrim(entries) {
+  return entries.slice().sort((a, b) =>
+    b.score - a.score || submittedTime(a.submittedAt) - submittedTime(b.submittedAt)
+  ).slice(0, 5);
+}
+
+function upsertEntry(entries, entry) {
+  const key = nameKey(entry.name);
+  const same = (row) => nameKey(row.name) === key;
+  // A retry or a worse result must not replace the earlier personal best.
+  if (entries.some((row) => same(row) && row.score >= entry.score)) return entries;
+  return sortAndTrim([...entries.filter((row) => !same(row)), entry]);
+}
+
+function readLocal() {
+  if (!fs.existsSync(DATA_FILE)) return [];
+  const rows = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+  if (!Array.isArray(rows) || rows.some((row) => typeof row?.name !== 'string' ||
+      !Number.isFinite(row.score) || !Number.isFinite(submittedTime(row.submittedAt)))) {
+    throw new Error('Invalid leaderboard file');
   }
-  if (!fs.existsSync(DATA_FILE)) {
-    fs.writeFileSync(DATA_FILE, JSON.stringify([]), 'utf-8');
-  }
+  return sortAndTrim(rows);
+}
+
+function topFive(db) {
+  return db.collection('leaderboard').orderBy('score', 'desc').orderBy('submittedAt', 'asc').limit(5);
+}
+
+function readRows(snapshot) {
+  return snapshot.docs.map((doc) => {
+    const { name, score, submittedAt } = doc.data();
+    return { name, score, submittedAt };
+  });
 }
 
 async function loadLeaderboard() {
   const db = initFirebase();
-  if (db) {
-    const snapshot = await db
-      .collection('leaderboard')
-      .orderBy('score', 'desc')
-      .orderBy('submittedAt', 'asc')
-      .limit(5)
-      .get();
+  return db ? readRows(await topFive(db).get()) : readLocal();
+}
 
-    return snapshot.docs.map((doc) => {
-      const data = doc.data();
-      return {
-        name: data.name,
-        score: data.score,
-        submittedAt: data.submittedAt
-      };
+async function recordScore(entry, db = initFirebase()) {
+  if (db) {
+    return db.runTransaction(async (tx) => {
+      const snapshot = await tx.get(topFive(db));
+      const rows = readRows(snapshot);
+      const next = upsertEntry(rows, entry);
+      if (!next.includes(entry)) return { entries: rows, updated: false };
+
+      // Keep legacy document IDs, including those created by the static client.
+      // New names get distinct auto IDs instead of collapsing Korean names into "anonymous".
+      const old = snapshot.docs.find((doc) => nameKey(doc.data().name) === nameKey(entry.name));
+      const ref = old ? old.ref : db.collection('leaderboard').doc();
+      tx.set(ref, entry, { merge: true });
+      return { entries: next, updated: true };
     });
   }
 
-  ensureDataFile();
-  try {
-    const data = fs.readFileSync(DATA_FILE, 'utf-8');
-    return JSON.parse(data);
-  } catch (err) {
-    console.error('Failed to read leaderboard, resetting.', err);
-    fs.writeFileSync(DATA_FILE, JSON.stringify([]), 'utf-8');
-    return [];
-  }
-}
-
-async function saveLeaderboard(entries) {
-  const db = initFirebase();
-  if (db) {
-    const batch = db.batch();
-    const collectionRef = db.collection('leaderboard');
-
-    entries.forEach((entry) => {
-      const docId = (entry.name || 'anonymous')
-        .toString()
-        .toLowerCase()
-        .replace(/\s+/g, '_')
-        .replace(/[^a-z0-9_-]/g, '') || 'anonymous';
-      const docRef = collectionRef.doc(docId);
-      batch.set(docRef, entry);
-    });
-
-    // Clean up any extra documents beyond top 5 by fetching current docs.
-    const existing = await collectionRef.get();
-    existing.docs
-      .filter((doc) => !entries.find((e) => (e.name || '').toString().toLowerCase() === (doc.data().name || '').toString().toLowerCase()))
-      .forEach((doc) => batch.delete(doc.ref));
-
-    await batch.commit();
-    return;
-  }
-
-  ensureDataFile();
-  fs.writeFileSync(DATA_FILE, JSON.stringify(entries, null, 2), 'utf-8');
-}
-
-function sortAndTrim(entries) {
-  return entries
-    .sort((a, b) => {
-      if (b.score === a.score) {
-        return new Date(a.submittedAt) - new Date(b.submittedAt);
-      }
-      return b.score - a.score;
-    })
-    .slice(0, 5);
+  // This small file is local to one server. Do not yield between reading and replacing it.
+  const entries = upsertEntry(readLocal(), entry);
+  if (!entries.includes(entry)) return { entries, updated: false };
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const temp = DATA_FILE + '.' + process.pid + '.tmp';
+  fs.writeFileSync(temp, JSON.stringify(entries, null, 2), 'utf8');
+  fs.renameSync(temp, DATA_FILE);
+  return { entries, updated: true };
 }
 
 function sendJson(res, status, payload) {
@@ -151,15 +131,21 @@ function serveFile(res, filePath) {
       return;
     }
     res.writeHead(200, { 'Content-Type': contentType });
+    // Static hosting keeps the Firebase client. Only this Node entry point advertises its API.
+    if (filePath === path.join(ROOT_DIR, 'index.html')) {
+      res.end(data.toString('utf8').replace('<head>', '<head><meta name="dust-api" content="/api/leaderboard">'));
+      return;
+    }
     res.end(data);
   });
 }
 
 async function parseBody(req) {
   return new Promise((resolve, reject) => {
+    req.setEncoding('utf8');
     let body = '';
     req.on('data', (chunk) => {
-      body += chunk.toString();
+      body += chunk;
       if (body.length > 1e6) {
         req.connection.destroy();
         reject(new Error('Payload too large'));
@@ -176,59 +162,37 @@ async function parseBody(req) {
   });
 }
 
-let leaderboard = [];
-loadLeaderboard()
-  .then((entries) => {
-    leaderboard = entries;
-  })
-  .catch((err) => {
-    console.error('Failed to initialize leaderboard from storage', err);
-  });
-
-function upsertEntry(entries, newEntry) {
-  const nameKey = (newEntry.name || '').toString().toLowerCase();
-  const filtered = entries.filter(
-    (entry) => (entry.name || '').toString().toLowerCase() !== nameKey
-  );
-  return sortAndTrim([...filtered, newEntry]);
-}
-
 const server = http.createServer(async (req, res) => {
   try {
     const urlObj = new URL(req.url, `http://${req.headers.host}`);
 
     if (urlObj.pathname === '/api/leaderboard') {
       if (req.method === 'GET') {
-        leaderboard = await loadLeaderboard();
-        sendJson(res, 200, { entries: leaderboard });
+        const entries = await loadLeaderboard();
+        sendJson(res, 200, { entries });
         return;
       }
 
       if (req.method === 'POST') {
+        let body;
         try {
-          const body = await parseBody(req);
-          const name = (body.name || '익명 노동자').toString().trim().slice(0, 32);
-          const score = Number(body.score);
-
-          if (!Number.isFinite(score) || score < 0) {
-            sendJson(res, 400, { error: '유효하지 않은 점수입니다.' });
-            return;
-          }
-
-          const entry = {
-            name: name || '익명 노동자',
-            score: Math.floor(score),
-            submittedAt: new Date().toISOString()
-          };
-
-          leaderboard = upsertEntry(await loadLeaderboard(), entry);
-          await saveLeaderboard(leaderboard);
-
-          sendJson(res, 201, { entries: await loadLeaderboard() });
-        } catch (err) {
-          console.error('Failed to save leaderboard', err);
-          sendJson(res, 400, { error: '요청을 처리할 수 없습니다.' });
+          body = await parseBody(req);
+        } catch {
+          sendJson(res, 400, { error: '잘못된 요청입니다.' });
+          return;
         }
+        const score = body?.score;
+        if (!Number.isFinite(score) || score < 0 || !Number.isSafeInteger(Math.floor(score))) {
+          sendJson(res, 400, { error: '유효하지 않은 점수입니다.' });
+          return;
+        }
+        const name = typeof body.name === 'string' ? body.name.trim().normalize('NFC').slice(0, 32) : '';
+        const result = await recordScore({
+          name: name || '익명 노동자',
+          score: Math.floor(score),
+          submittedAt: new Date().toISOString()
+        });
+        sendJson(res, 201, result);
         return;
       }
 
@@ -260,6 +224,10 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, () => {
-  console.log(`Dust Farm server listening on http://localhost:${PORT}`);
-});
+if (require.main === module) {
+  server.listen(PORT, () => {
+    console.log(`Dust Farm server listening on http://localhost:${server.address().port}`);
+  });
+}
+
+module.exports = { server, recordScore };

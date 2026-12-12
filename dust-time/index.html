@@ -153,6 +153,43 @@
                 opacity: 0;
             }
         }
+        #start-screen > div { max-width: 30rem; margin-inline: auto; padding-inline: clamp(16px, 6vw, 32px); }
+        #start-screen h1 { font-size: clamp(1.75rem, 9vw, 3rem); text-align: center; }
+        #start-screen .glass-panel { width: 100%; }
+        .board-state {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 3px 8px;
+            border: 1px solid currentColor;
+            border-radius: 999px;
+            color: #a1a1aa;
+            font-size: 11px;
+            white-space: nowrap;
+        }
+        .board-state::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+        .board-state[data-mode="ready"] { color: #facc15; }
+        .board-state[data-mode="error"] { color: #fca5a5; }
+        .rank-row {
+            display: grid;
+            grid-template-columns: 2em minmax(0, 1fr) auto;
+            gap: 8px;
+            align-items: center;
+            padding: 9px 10px;
+            border-left: 2px solid #3f3f46;
+            background: rgb(0 0 0 / 30%);
+            font-size: 13px;
+            text-align: left;
+            font-variant-numeric: tabular-nums;
+        }
+        .rank-row:first-child { border-color: #eab308; background: rgb(234 179 8 / 9%); }
+        .rank-row:first-child strong, .rank-row:first-child span { color: #facc15; }
+        .rank-row bdi, #rank-display { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        #submit-score:disabled, #player-name:disabled { cursor: default; opacity: .55; }
+        @media (prefers-reduced-motion: reduce) {
+            .particle { display: none; }
+            .shake-mild, .shake-hard, .animate-pulse { animation: none; }
+        }
     </style>
 </head>
 
@@ -165,7 +202,7 @@
     <section id="start-screen" class="absolute inset-0 z-10 overflow-y-auto pt-safe-top pb-safe-bottom">
         <div class="min-h-full flex flex-col items-center justify-center p-8 animate-fade-in">
             <h1 class="text-5xl font-bold mb-2 text-gray-200 tracking-tighter">THE DUST FARM</h1>
-            <p class="text-xs text-gray-500 mb-8 tracking-[0.4em] uppercase">먼지 농장에 오신 것을 환영합니다</p>
+            <p class="text-xs text-gray-400 mb-8 tracking-[0.18em] text-center uppercase">먼지 농장에 오신 것을 환영합니다</p>
 
             <div class="glass-panel p-6 rounded mb-8 text-left border-l-2 border-yellow-600">
                 <p class="text-sm text-gray-300 mb-4 leading-relaxed font-light">
@@ -173,7 +210,7 @@
                     이곳은 당신의 <span class="highlight-essence">본질(시간)</span>을 태워<br>
                     <span class="highlight-dust">먼지(성과)</span>를 생산하는 농장입니다.
                 </p>
-                <div class="text-xs text-gray-500 space-y-2 bg-black/30 p-3 rounded">
+                <div class="text-xs text-gray-400 space-y-2 bg-black/30 p-3 rounded">
                     <p>1. <strong>노동 (채굴):</strong> 먼지를 얻지만, 과열됩니다.</p>
                     <p>2. <strong>멈춤 (냉각):</strong> 과열을 식히지만, 도태됩니다.</p>
                     <p>3. <strong>효율 (거래):</strong> 더 빨리 모으지만, 수명을 깎습니다.</p>
@@ -190,11 +227,11 @@
 
             <div class="glass-panel p-4 rounded mt-6 border border-gray-800 w-full">
                 <div class="flex justify-between items-center mb-3">
-                    <h3 class="text-xs font-bold text-gray-400 uppercase tracking-widest">명예의 전당 (상위 5명)</h3>
-                    <span class="text-[10px] text-yellow-500">자동 갱신 중</span>
+                    <h3 class="text-xs font-bold text-gray-400 uppercase tracking-widest">명예의 전당 (TOP 5)</h3>
+                    <span class="board-state" role="status">연결 중</span>
                 </div>
                 <ol id="start-leaderboard" class="space-y-2"></ol>
-                <p class="text-[10px] text-gray-500 mt-2">계약 종료 시 기록이 제출되며, 상위 5명만 남습니다.</p>
+                <p class="text-xs text-gray-400 mt-2">계약이 끝나면 직접 기록을 올릴 수 있습니다. 상위 5개만 표시합니다.</p>
             </div>
         </div>
     </section>
@@ -209,8 +246,8 @@
                     <span class="text-[10px] text-gray-500 block tracking-widest uppercase">누적 성과 (먼지)</span>
                     <span id="score-display" class="text-3xl font-bold text-yellow-400 font-mono">0 g</span>
                 </div>
-                <div class="text-right">
-                    <span class="text-[10px] text-gray-500 block tracking-widest uppercase">현재 경쟁 순위</span>
+                <div class="text-right min-w-0 max-w-[55%]">
+                    <span class="text-[10px] text-gray-500 block tracking-widest uppercase">현재 1위</span>
                     <span id="rank-display" class="text-sm text-gray-400 font-mono">집계 중...</span>
                 </div>
             </div>
@@ -361,19 +398,19 @@
             </div>
 
             <div class="glass-panel p-4 rounded w-full mt-6 space-y-3 border border-gray-800">
-                <p class="text-xs text-gray-400">계약 종료 후, 이름을 남기면 명예의 전당에 기록됩니다.</p>
-                <input id="player-name" type="text" maxlength="32" placeholder="익명 노동자"
+                <p class="text-xs text-gray-400">명예의 전당에 표시할 이름을 입력하세요.</p>
+                <input id="player-name" disabled aria-label="명예의 전당에 표시할 이름" type="text" maxlength="32" placeholder="익명 노동자"
                     class="w-full bg-black/40 border border-gray-700 rounded px-3 py-2 text-sm text-gray-200 focus:outline-none focus:border-yellow-500" />
-                <button id="submit-score" onclick="submitScore()"
+                <button id="submit-score" disabled aria-describedby="submit-status" onclick="submitScore()"
                     class="w-full py-3 bg-yellow-700 hover:bg-yellow-600 text-white font-bold text-sm rounded transition border border-yellow-500/30">명예의
                     전당에 올리기</button>
-                <p id="submit-status" class="text-[11px] text-gray-500">상위 5명의 기록만 보존됩니다.</p>
+                <p id="submit-status" role="status" class="text-xs text-gray-400">순위표 연결 중</p>
             </div>
 
             <div class="glass-panel p-4 rounded w-full mt-4 border border-gray-800">
                 <div class="flex justify-between items-center mb-3">
                     <h3 class="text-xs font-bold text-gray-400 uppercase tracking-widest">현재 명예의 전당</h3>
-                    <span class="text-[10px] text-yellow-500">자동 갱신 중</span>
+                    <span class="board-state" role="status">연결 중</span>
                 </div>
                 <ol id="end-leaderboard" class="space-y-2 w-full"></ol>
             </div>
@@ -389,15 +426,19 @@
         // DYNAMIC IMPORTS: To prevent the entire game from breaking if Firebase fails to load.
         let db = null;
         let collection, addDoc, getDocs, query, orderBy, limit, serverTimestamp;
-        let isOffline = false;
+        // Only server.js inserts this marker. A static copy continues to use Firebase.
+        const api = document.querySelector('meta[name="dust-api"]')?.content;
+        let boardMode = 'connecting';
+        let readSequence = 0;
+        let sending = false;
 
         async function initNetworkServices() {
+            if (location.protocol === 'file:') {
+                showStatus('offline', '파일로 열면 기록을 올릴 수 없습니다. 게임은 그대로 즐길 수 있습니다.');
+                return;
+            }
+            if (api) { refreshLeaderboard(); return; }
             try {
-                // [NEW] Check for local file protocol
-                if (window.location.protocol === 'file:') {
-                    throw new Error("Local file protocol detected (Firebase requires HTTP/HTTPS)");
-                }
-
                 // Import local firebase configuration
                 const fbConfig = await import('./firebase.js');
                 db = fbConfig.db;
@@ -412,31 +453,10 @@
                 limit = firestoreSdk.limit;
                 serverTimestamp = firestoreSdk.serverTimestamp;
 
-                console.log("Network Services Initialized");
-                refreshLeaderboard(); // Load initial data
+                refreshLeaderboard();
             } catch (err) {
-                console.error("Network Init Failed (Offline Mode)", err);
-                isOffline = true;
-
-                let errorMsg = "오프라인 모드 (연결 불가)";
-                if (err.message.includes("Local file")) {
-                    errorMsg = "주의: 로컬 파일로 실행 중 (서버 필요)";
-                    // Additional alert for clarity
-                    setTimeout(() => {
-                        const banner = document.createElement('div');
-                        banner.className = "absolute top-0 left-0 w-full bg-red-900/90 text-white text-xs p-2 text-center z-50 pointer-events-none";
-                        banner.innerHTML = "⚠ <b>주의:</b> HTML 파일을 직접 열면(file://) 데이터베이스가 작동하지 않습니다.<br>VS Code의 'Live Server' 등을 이용해 주세요.";
-                        document.body.appendChild(banner);
-                    }, 1000);
-                }
-
-                renderLeaderboardError(els.leaderboard.start, errorMsg);
-                renderLeaderboardError(els.leaderboard.end, "오프라인 모드 (연결 불가)");
-                els.rank.innerText = "로컬 플레이";
-
-                // Disable submit button in offline mode
-                if (els.submitBtn) els.submitBtn.disabled = true;
-                if (els.submitStatus) els.submitStatus.innerText = "네트워크 연결이 필요합니다.";
+                console.warn('Leaderboard unavailable', err);
+                showStatus('offline', '순위표에 연결하지 못했습니다. 게임은 계속할 수 있습니다.');
             }
         }
 
@@ -474,7 +494,6 @@
 
         let leaderboardData = [];
         let hasSubmittedScore = false;
-        let leaderboardPoll = null;
         let loops = { game: null, auto: null };
 
         const els = {
@@ -503,73 +522,85 @@
         window.submitScore = submitScore;
         window.gameOver = gameOver;
 
-        async function refreshLeaderboard() {
-            if (isOffline || !db || !collection) {
-                if (isOffline) console.log("Skipping leaderboard refresh (Offline)");
-                return;
+        function showStatus(mode, message) {
+            boardMode = mode;
+            const labels = { ready: api ? '서버 연결됨' : '자동 갱신 중', offline: '로컬 플레이', error: '재연결 중' };
+            for (const badge of document.querySelectorAll('.board-state')) {
+                badge.dataset.mode = mode;
+                if (badge.textContent !== labels[mode]) badge.textContent = labels[mode];
             }
-            try {
-                const q = query(
-                    collection(db, 'leaderboard'),
-                    orderBy('score', 'desc'),
-                    limit(5)
-                );
-
-                const querySnapshot = await getDocs(q);
-                leaderboardData = [];
-                querySnapshot.forEach((doc) => {
-                    leaderboardData.push(doc.data());
-                });
-
-                renderLeaderboard(leaderboardData, els.leaderboard.start);
-                renderLeaderboard(leaderboardData, els.leaderboard.end);
-                updateRankDisplay();
-            } catch (err) {
-                console.error('Leaderboard fetch failed', err);
-                const msg = err.code === 'permission-denied' ? '권한 부족 (Firestore 규칙 확인)' : '불러오기 실패';
-                renderLeaderboardError(els.leaderboard.start, msg);
-                renderLeaderboardError(els.leaderboard.end, msg);
-                els.rank.innerText = '집계 불가';
-            }
-        }
-
-        function renderLeaderboard(entries, target) {
-            if (!target) return;
-            target.innerHTML = '';
-
-            if (!entries || entries.length === 0) {
-                const empty = document.createElement('li');
-                empty.className = 'text-[11px] text-gray-500';
-                empty.innerText = '기록 없음';
-                target.appendChild(empty);
-                return;
-            }
-
-            entries.forEach((entry, idx) => {
-                const li = document.createElement('li');
-                li.className = 'flex justify-between items-center text-sm text-gray-200 bg-black/30 border border-gray-800 rounded px-3 py-2';
-                li.innerHTML = `<span class="font-mono text-yellow-400">${idx + 1}위</span><span class="flex-1 ml-2 truncate">${entry.name}</span><span class="font-mono text-gray-400">${Number(entry.score).toLocaleString()} g</span>`;
-                target.appendChild(li);
-            });
-        }
-
-        function renderLeaderboardError(target, msg = '리더보드 오류') {
-            if (!target) return;
-            target.innerHTML = '';
-            const li = document.createElement('li');
-            li.className = 'text-[11px] text-red-400';
-            li.innerText = msg;
-            target.appendChild(li);
-        }
-
-        function updateRankDisplay() {
-            if (!els.rank) return;
-            if (!leaderboardData.length) {
-                els.rank.innerText = '집계 중';
-                return;
-            }
+            for (const list of Object.values(els.leaderboard)) renderLeaderboard(list, message);
             const top = leaderboardData[0];
-            els.rank.innerText = `${top.name} - ${Number(top.score).toLocaleString()} g`;
+            els.rank.textContent = mode !== 'ready' ? labels[mode] : top
+                ? `${top.name} · ${Number(top.score).toLocaleString()} g` : '첫 기록 대기';
+            if (!sending && !hasSubmittedScore) {
+                els.playerName.disabled = els.submitBtn.disabled = mode !== 'ready';
+                if (mode !== 'ready') delete els.submitStatus.dataset.feedback;
+                if (!els.submitStatus.dataset.feedback) {
+                    els.submitStatus.className = 'text-xs text-gray-400';
+                    els.submitStatus.textContent = message || (api
+                        ? '같은 이름은 더 높은 점수만 반영됩니다.' : '상위 기록 5개만 표시됩니다.');
+                }
+            }
+        }
+
+        async function leaderboardRequest(payload) {
+            const response = await fetch(api, {
+                cache: 'no-store',
+                signal: AbortSignal.timeout?.(payload ? 15000 : 8000),
+                ...(payload && {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                })
+            });
+            if (!response.ok) throw new Error('Leaderboard request failed');
+            return response.json();
+        }
+
+        async function refreshLeaderboard() {
+            if (boardMode === 'offline' || (!api && !collection)) return;
+            const seq = ++readSequence;
+            try {
+                const rows = [];
+                if (api) {
+                    const result = await leaderboardRequest();
+                    rows.push(...result.entries);
+                } else {
+                    const q = query(collection(db, 'leaderboard'), orderBy('score', 'desc'), limit(5));
+                    const snapshot = await getDocs(q);
+                    snapshot.forEach((doc) => rows.push(doc.data()));
+                }
+                if (seq !== readSequence) return;
+                leaderboardData = rows;
+                showStatus('ready');
+            } catch (err) {
+                if (seq !== readSequence) return;
+                console.warn('Leaderboard fetch failed', err);
+                showStatus('error', '순위표를 불러오지 못했습니다. 잠시 후 다시 확인합니다.');
+            }
+        }
+
+        function renderLeaderboard(list, message) {
+            list.replaceChildren();
+            if (message || !leaderboardData.length) {
+                const note = document.createElement('li');
+                note.className = 'text-xs text-gray-400';
+                note.textContent = message || '첫 기록을 기다리고 있습니다.';
+                list.appendChild(note);
+                return;
+            }
+            leaderboardData.forEach((entry, idx) => {
+                const row = document.createElement('li');
+                row.className = 'rank-row';
+                const rank = document.createElement('strong');
+                const player = document.createElement('bdi');
+                const points = document.createElement('span');
+                rank.textContent = (idx + 1) + '위';
+                player.title = player.textContent = entry.name;
+                points.textContent = Number(entry.score).toLocaleString() + ' g';
+                row.append(rank, player, points);
+                list.appendChild(row);
+            });
         }
 
         /* --- CORE LOGIC --- */
@@ -614,9 +645,8 @@
         function updateUI() {
             if (!state.active) return;
 
-            // Score & Rank
+            // Rank changes only when a leaderboard request completes.
             els.score.innerText = Math.floor(state.score).toLocaleString() + " g";
-            updateRankDisplay();
 
             // Life Bar
             let lifePct = Math.max(0, state.life);
@@ -700,63 +730,40 @@
 
         function resetSubmissionUI() {
             hasSubmittedScore = false;
-            if (els.submitBtn) els.submitBtn.disabled = false;
-            if (els.submitStatus) {
-                els.submitStatus.innerText = '상위 5명의 기록만 보존됩니다.';
-                els.submitStatus.className = 'text-[11px] text-gray-500';
-            }
+            els.playerName.disabled = els.submitBtn.disabled = boardMode !== 'ready';
+            delete els.submitStatus.dataset.feedback;
         }
 
         async function submitScore() {
-            if (hasSubmittedScore || !els.submitBtn) return;
+            if (sending || hasSubmittedScore || boardMode !== 'ready') return;
+            sending = true;
+            els.playerName.disabled = els.submitBtn.disabled = true;
+            els.submitStatus.dataset.feedback = 'true';
+            els.submitStatus.textContent = '기록 전송 중…';
+            els.submitStatus.className = 'text-xs text-gray-400';
 
-            els.submitBtn.disabled = true;
-            if (els.submitStatus) {
-                els.submitStatus.innerText = '기록 전송 중... (최대 5초)';
-                els.submitStatus.className = 'text-[11px] text-gray-400';
-            }
-
+            const name = els.playerName.value.trim() || '익명 노동자';
+            const score = Math.floor(state.score);
+            // A slow write may still succeed. Do not enable a second submission on timeout.
+            const waiting = setTimeout(() => {
+                els.submitStatus.textContent = '응답을 기다리고 있습니다. 다시 누르지 않아도 됩니다.';
+            }, 5000);
             try {
-                if (isOffline || !db) throw new Error("네트워크 연결 불가");
-
-                const name = (els.playerName?.value || '').trim() || '익명 노동자';
-                const score = Math.floor(state.score);
-
-                // Add a timeout to prevent infinite hanging
-                const timeoutPromise = new Promise((_, reject) =>
-                    setTimeout(() => reject(new Error('전송 시간 초과 (네트워크 또는 권한 문제)')), 5000)
-                );
-
-                await Promise.race([
-                    addDoc(collection(db, "leaderboard"), {
-                        name: name,
-                        score: score,
-                        submittedAt: serverTimestamp()
-                    }),
-                    timeoutPromise
-                ]);
-
+                const result = api ? await leaderboardRequest({ name, score })
+                    : await addDoc(collection(db, 'leaderboard'), { name, score, submittedAt: serverTimestamp() });
                 hasSubmittedScore = true;
-
-                // Refresh to show new score
-                await refreshLeaderboard();
-
-                if (els.submitStatus) {
-                    els.submitStatus.innerText = '명예의 전당에 기록되었습니다.';
-                    els.submitStatus.className = 'text-[11px] text-green-400';
-                }
+                els.submitStatus.textContent = api && !result.updated
+                    ? '기존 최고 기록이나 5위 점수를 넘지 못해 순위는 유지됩니다.' : '기록을 전송했습니다.';
+                els.submitStatus.className = 'text-xs text-green-400';
+                refreshLeaderboard();
             } catch (err) {
-                console.error('Submit failed', err);
-                let failMsg = '기록 실패';
-                if (err.code === 'permission-denied') failMsg = '권한 거부됨 (Firestore 규칙)';
-                else if (err.message.includes('시간 초과')) failMsg = '응답 없음 (Firestore 설정 확인)';
-                else failMsg = '오류: ' + err.message;
-
-                if (els.submitStatus) {
-                    els.submitStatus.innerText = failMsg;
-                    els.submitStatus.className = 'text-[11px] text-red-400';
-                }
-                els.submitBtn.disabled = false;
+                console.warn('Submit failed', err);
+                els.submitStatus.textContent = '기록을 전송하지 못했습니다. 다시 시도해 주세요.';
+                els.submitStatus.className = 'text-xs text-red-400';
+                els.playerName.disabled = els.submitBtn.disabled = boardMode !== 'ready';
+            } finally {
+                clearTimeout(waiting);
+                sending = false;
             }
         }
 
@@ -822,17 +829,10 @@
             console.error("Start button not found!");
         }
 
-        // Start polling logic only if connected? Or let the poller handle checks.
-        function startLeaderboardPolling(intervalMs = 10000) {
-            if (leaderboardPoll) clearInterval(leaderboardPoll);
-
-            // Initial load is handled in initNetworkServices
-            leaderboardPoll = setInterval(refreshLeaderboard, intervalMs);
-        }
-
-        // Initialize Services asynchronously without blocking game logic
-        initNetworkServices();
-        startLeaderboardPolling();
+        // Do not poll file:// sessions or a static client whose SDK failed to load.
+        initNetworkServices().then(() => {
+            if (boardMode !== 'offline') setInterval(refreshLeaderboard, 10000);
+        });
     </script>
 </body>
 
