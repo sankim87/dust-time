@@ -95,3 +95,61 @@ test('Firestore adapter uses distinct IDs for Korean names and reuses existing r
   assert.equal(docs.get('legacy').score, 90);
   assert.deepEqual([...docs.values()].map((row) => row.name), ['나비', '해', '달']);
 });
+
+// Runs the page's own refresh code against a network whose answers the test releases by hand.
+function board() {
+  const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  const source = html.slice(html.indexOf('        function withTimeout('), html.indexOf('        function renderLeaderboard('));
+  const reads = [];
+  const getDocs = () => new Promise((resolve, reject) => reads.push({
+    ok: (...names) => resolve(names.map((name) => ({ data: () => ({ name, score: 1 }) }))),
+    fail: () => reject(new Error('down'))
+  }));
+  const page = new Function('getDocs', 'console', `
+    const api = undefined, db = null, READ_TIMEOUT = 40;
+    const collection = () => {}, query = () => {}, orderBy = () => {}, limit = () => {};
+    let boardMode = 'connecting', readSequence = 0, activeRead = 0, leaderboardData = [];
+    const showStatus = (mode) => { boardMode = mode; };
+    ${source}
+    return { refresh: refreshLeaderboard, view: () => [boardMode, ...leaderboardData.map((r) => r.name)] };
+  `)(getDocs, { warn() {} });
+  return { ...page, reads, settle: () => new Promise((resolve) => setImmediate(resolve)) };
+}
+
+test('a poll waits for a slow read, so the slow answer is still shown', async () => {
+  const { refresh, reads, view, settle } = board();
+  refresh();
+  refresh(); // The next 10-second poll fires before the 11-second answer.
+  assert.equal(reads.length, 1);
+  reads[0].ok('하늘');
+  await settle();
+  assert.deepEqual(view(), ['ready', '하늘']);
+  refresh();
+  assert.equal(reads.length, 2);
+});
+
+test('the board recovers after a failed read and after one that never answers', async () => {
+  const { refresh, reads, view, settle } = board();
+  refresh();
+  reads[0].fail();
+  await settle();
+  assert.deepEqual(view(), ['error']);
+  await refresh(); // Never answered: settles through the timeout.
+  assert.deepEqual(view(), ['error']);
+  refresh();
+  reads[2].ok('바다');
+  await settle();
+  assert.deepEqual(view(), ['ready', '바다']);
+});
+
+test('the read after a submission wins over one that began before it', async () => {
+  const { refresh, reads, view, settle } = board();
+  refresh();
+  refresh({ fresh: true });
+  assert.equal(reads.length, 2);
+  reads[1].ok('새 기록', '하늘');
+  await settle();
+  reads[0].ok('하늘');
+  await settle();
+  assert.deepEqual(view(), ['ready', '새 기록', '하늘']);
+});

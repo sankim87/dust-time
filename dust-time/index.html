@@ -430,6 +430,8 @@
         const api = document.querySelector('meta[name="dust-api"]')?.content;
         let boardMode = 'connecting';
         let readSequence = 0;
+        let activeRead = 0;
+        const READ_TIMEOUT = 30000;
         let sending = false;
 
         async function initNetworkServices() {
@@ -557,9 +559,21 @@
             return response.json();
         }
 
-        async function refreshLeaderboard() {
+        // A read that never settles must not stop later refreshes.
+        function withTimeout(promise) {
+            let timer;
+            const expired = new Promise((_, reject) => {
+                timer = setTimeout(() => reject(new Error('Leaderboard read timed out')), READ_TIMEOUT);
+            });
+            return Promise.race([promise, expired]).finally(() => clearTimeout(timer));
+        }
+
+        // Only one poll reads at a time, so a slow answer is shown instead of being replaced by the
+        // next poll. After a submission, { fresh: true } supersedes a read that began before it.
+        async function refreshLeaderboard({ fresh = false } = {}) {
             if (boardMode === 'offline' || (!api && !collection)) return;
-            const seq = ++readSequence;
+            if (activeRead && !fresh) return;
+            const seq = activeRead = ++readSequence;
             try {
                 const rows = [];
                 if (api) {
@@ -567,7 +581,7 @@
                     rows.push(...result.entries);
                 } else {
                     const q = query(collection(db, 'leaderboard'), orderBy('score', 'desc'), limit(5));
-                    const snapshot = await getDocs(q);
+                    const snapshot = await withTimeout(getDocs(q));
                     snapshot.forEach((doc) => rows.push(doc.data()));
                 }
                 if (seq !== readSequence) return;
@@ -577,6 +591,8 @@
                 if (seq !== readSequence) return;
                 console.warn('Leaderboard fetch failed', err);
                 showStatus('error', '순위표를 불러오지 못했습니다. 잠시 후 다시 확인합니다.');
+            } finally {
+                if (activeRead === seq) activeRead = 0;
             }
         }
 
@@ -755,7 +771,7 @@
                 els.submitStatus.textContent = api && !result.updated
                     ? '기존 최고 기록이나 5위 점수를 넘지 못해 순위는 유지됩니다.' : '기록을 전송했습니다.';
                 els.submitStatus.className = 'text-xs text-green-400';
-                refreshLeaderboard();
+                refreshLeaderboard({ fresh: true });
             } catch (err) {
                 console.warn('Submit failed', err);
                 els.submitStatus.textContent = '기록을 전송하지 못했습니다. 다시 시도해 주세요.';
@@ -831,7 +847,7 @@
 
         // Do not poll file:// sessions or a static client whose SDK failed to load.
         initNetworkServices().then(() => {
-            if (boardMode !== 'offline') setInterval(refreshLeaderboard, 10000);
+            if (boardMode !== 'offline') setInterval(() => refreshLeaderboard(), 10000);
         });
     </script>
 </body>
