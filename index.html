@@ -373,7 +373,17 @@
             entries.forEach((entry, idx) => {
                 const li = document.createElement('li');
                 li.className = 'flex justify-between items-center text-sm text-gray-200 bg-black/30 border border-gray-800 rounded px-3 py-2';
-                li.innerHTML = `<span class="font-mono text-yellow-400">${idx + 1}위</span><span class="flex-1 ml-2 truncate">${entry.name}</span><span class="font-mono text-gray-400">${Number(entry.score).toLocaleString()} g</span>`;
+                const rank = document.createElement('span');
+                rank.className = 'font-mono text-yellow-400';
+                rank.textContent = `${idx + 1}위`;
+                // Names come from players, so they must never be parsed as HTML.
+                const player = document.createElement('span');
+                player.className = 'flex-1 ml-2 truncate';
+                player.textContent = entry.name;
+                const points = document.createElement('span');
+                points.className = 'font-mono text-gray-400';
+                points.textContent = `${Number(entry.score).toLocaleString()} g`;
+                li.append(rank, player, points);
                 target.appendChild(li);
             });
         }
@@ -569,7 +579,9 @@
                 updateRankDisplay();
 
                 if (els.submitStatus) {
-                    els.submitStatus.innerText = '명예의 전당에 기록되었습니다.';
+                    els.submitStatus.innerText = data.updated === false
+                        ? '기존 최고 기록이나 5위 점수를 넘지 못해 순위는 유지됩니다.'
+                        : '명예의 전당에 기록되었습니다.';
                     els.submitStatus.className = 'text-[11px] text-green-400';
                 }
             } catch (err) {
